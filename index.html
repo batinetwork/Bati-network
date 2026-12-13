@@ -18,6 +18,7 @@ h2{font:700 20px 'Barlow Semi Condensed',system-ui,sans-serif;margin:26px 0 0}
 label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 input,select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 textarea{min-height:80px}
+input[type=date]{min-width:0;height:48px;-webkit-appearance:none;appearance:none}
 .cta{margin-top:18px;width:100%;padding:14px;border:0;border-radius:8px;background:var(--accent);color:var(--on);font:700 17px 'Barlow Semi Condensed',system-ui,sans-serif;cursor:pointer}
 .sm{padding:8px 12px;margin-top:10px;border-radius:8px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:600 14px Barlow,system-ui,sans-serif;cursor:pointer}
 .sm:disabled{opacity:.6;border-color:var(--line)}
@@ -82,28 +83,37 @@ async function out(){await sb.auth.signOut();load()}
 function vProfile(){return '<h1>Votre profil</h1><p class="lead">Dites-nous qui vous êtes pour adapter l’application.</p>'+
  '<label for="r">Vous êtes</label><select id="r">'+opts(ROLES)+'</select>'+
  '<label for="n">Nom (ou nom de l’entreprise)</label><input id="n">'+
- '<label for="vl">Ville</label><input id="vl">'+
+ '<label for="vl">Ville</label><input id="vl">'+'<label for="tel">Téléphone</label><input id="tel" type="tel">'+
  '<div class="err" id="err" role="alert"></div><button class="cta" onclick="saveProfile()">Continuer</button>'}
 async function saveProfile(){
-  if(!v('n')||!v('vl'))return msg('Indiquez votre nom et votre ville.');
-  var r=await sb.from('profiles').insert({id:U.id,role:v('r'),nom:v('n'),ville:v('vl')});
+  if(!v('n')||!v('vl')||!v('tel'))return msg('Indiquez votre nom, votre ville et votre téléphone.');
+  var r=await sb.from('profiles').insert({id:U.id,role:v('r'),nom:v('n'),ville:v('vl'),telephone:v('tel')});
   if(r.error)return msg('Enregistrement impossible. Réessayez.');
   load();
 }
 async function counts(){var r=await sb.from('lead_responses').select('lead_id'),c={};(r.data||[]).forEach(function(x){c[x.lead_id]=(c[x.lead_id]||0)+1});return c}
 async function vClient(){
   var ap=P.role==='apporteur';
-  var L=(await sb.from('leads').select('*').eq('owner_id',U.id).order('created_at',{ascending:false})).data||[],c=await counts();
-  var f=ap?'<label for="cn">Nom du contact</label><input id="cn"><label for="vl">Ville</label><input id="vl" value="'+esc(P.ville)+'"><label for="t">Type de travaux</label><select id="t">'+list(TYPES)+'</select>':
-   '<label for="t">Type de travaux</label><select id="t">'+list(TYPES)+'</select><label for="vl">Ville</label><input id="vl" value="'+esc(P.ville)+'"><label for="b">Budget</label><select id="b">'+list(BUDGETS)+'</select><label for="d">Votre projet</label><textarea id="d"></textarea>';
-  var items=L.length?L.map(function(l){var n=c[l.id]||0;return '<div class="card"><div class="row"><strong>'+esc(ap?l.contact_name:l.type)+'</strong><span class="'+(n?'ok':'tag')+'">'+(n?n+' professionnel(s) intéressé(s)':'En attente')+'</span></div><div class="tag">'+esc(l.type)+' à '+esc(l.ville)+'</div></div>'}).join(''):'<p class="tag">Rien pour l’instant.</p>';
+  var L=(await sb.from('leads').select('*').eq('owner_id',U.id).order('created_at',{ascending:false})).data||[];
+  var R=(await sb.from('lead_responses').select('lead_id,pro_id')).data||[];
+  var PR=(await sb.from('profiles').select('id,nom,telephone')).data||[],pm={};
+  PR.forEach(function(x){pm[x.id]=x});
+  var f=ap?'<label for="cn">Nom du contact</label><input id="cn"><label for="tel">Téléphone du contact</label><input id="tel" type="tel"><label for="vl">Ville</label><input id="vl" value="'+esc(P.ville)+'"><label for="t">Type de travaux</label><select id="t">'+list(TYPES)+'</select>':
+   '<label for="t">Type de travaux</label><select id="t">'+list(TYPES)+'</select><label for="vl">Ville</label><input id="vl" value="'+esc(P.ville)+'"><label for="tel">Votre téléphone</label><input id="tel" type="tel" value="'+esc(P.telephone||'')+'"><label for="b">Budget</label><select id="b">'+list(BUDGETS)+'</select><label for="d">Votre projet</label><textarea id="d"></textarea>';
+  var items=L.length?L.map(function(l){
+    var rs=R.filter(function(x){return x.lead_id===l.id}),n=rs.length;
+    var who=rs.map(function(x){var p=pm[x.pro_id];return p?'<div>'+esc(p.nom||'Professionnel')+' : '+esc(p.telephone||'téléphone non renseigné')+'</div>':''}).join('');
+    return '<div class="card"><div class="row"><strong>'+esc(ap?l.contact_name:l.type+' à '+l.ville)+'</strong><span class="'+(n?'ok':'tag')+'">'+(n?n+' professionnel(s) intéressé(s)':'En attente')+'</span></div><div class="tag">'+(ap?esc(l.type)+' à '+esc(l.ville):esc(l.budget||''))+'</div>'+who+'</div>';
+  }).join(''):'<p class="tag">Rien pour l’instant.</p>';
   return bar()+'<h1>'+(ap?'Apportez un contact':'Votre projet de travaux')+'</h1>'+f+'<div class="err" id="err" role="alert"></div><button class="cta" onclick="sendLead()">'+(ap?'Transmettre le contact':'Envoyer ma demande')+'</button><h2>'+(ap?'Mes contacts':'Mes demandes')+'</h2>'+items;
 }
 async function sendLead(){
   var ap=P.role==='apporteur';
-  if(!v('vl')||(ap&&!v('cn')))return msg('Remplissez les champs obligatoires.');
-  var r=await sb.from('leads').insert({owner_id:U.id,source:P.role,type:v('t'),ville:v('vl'),budget:ap?null:v('b'),description:ap?null:v('d'),contact_name:ap?v('cn'):null});
+  if(!v('vl')||!v('tel')||(ap&&!v('cn')))return msg('Remplissez tous les champs obligatoires.');
+  var r=await sb.from('leads').insert({owner_id:U.id,source:P.role,type:v('t'),ville:v('vl'),budget:ap?null:v('b'),description:ap?null:v('d'),contact_name:ap?v('cn'):null}).select('id').single();
   if(r.error)return msg('Envoi impossible. Réessayez.');
+  var c=await sb.from('lead_contacts').insert({lead_id:r.data.id,telephone:v('tel')});
+  if(c.error)return msg('Demande envoyée, mais le téléphone n’a pas pu être enregistré.');
   load();
 }
 async function vPro(){
@@ -116,7 +126,11 @@ async function vPro(){
   }
   var L=(await sb.from('leads').select('*').order('created_at',{ascending:false})).data||[],T=await sb.from('lead_responses').select('lead_id').eq('pro_id',U.id),m={};
   (T.data||[]).forEach(function(x){m[x.lead_id]=1});
-  var items2=L.length?L.map(function(l){return '<div class="card"><div class="row"><strong>'+esc(l.type)+' à '+esc(l.ville)+'</strong><span class="tag">'+(l.source==='apporteur'?'Via un apporteur':'Particulier')+'</span></div><div class="tag">'+esc(l.budget||'Budget à préciser')+'</div><div>'+esc(l.description||'')+'</div><button class="sm" onclick="take(\''+l.id+'\')"'+(m[l.id]?' disabled':'')+'>'+(m[l.id]?'Contact envoyé':'Je prends contact')+'</button></div>'}).join(''):'<p class="tag">Aucune demande pour l’instant.</p>';
+  var cm={};((await sb.from('lead_contacts').select('*')).data||[]).forEach(function(x){cm[x.lead_id]=x.telephone});
+  var items2=L.length?L.map(function(l){
+    var ct=m[l.id]?(l.contact_name?'<div>Contact : '+esc(l.contact_name)+'</div>':'')+(cm[l.id]?'<div><strong>Téléphone : '+esc(cm[l.id])+'</strong></div>':''):'';
+    return '<div class="card"><div class="row"><strong>'+esc(l.type)+' à '+esc(l.ville)+'</strong><span class="tag">'+(l.source==='apporteur'?'Via un apporteur':'Particulier')+'</span></div><div class="tag">'+esc(l.budget||'Budget à préciser')+'</div><div>'+esc(l.description||'')+'</div>'+ct+'<button class="sm" onclick="take(\''+l.id+'\')"'+(m[l.id]?' disabled':'')+'>'+(m[l.id]?'Contact envoyé':'Je prends contact')+'</button></div>';
+  }).join(''):'<p class="tag">Aucune demande pour l’instant.</p>';
   return bar()+'<h1>Demandes de chantier</h1><p class="ok">Dossier validé</p>'+items2;
 }
 async function upDoc(){
