@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bati Network</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--ink:#1D2A3A;--bg:#EEF1F4;--card:#fff;--line:#D3DAE2;--muted:#566474;--accent:#F2B705;--on:#1D2A3A;--ok:#2E7D5B}
+@media (prefers-color-scheme:dark){:root{--ink:#E8EDF3;--bg:#121A24;--card:#1B2635;--line:#2D3B4E;--muted:#9AA8B8;--on:#121A24;--ok:#5CC49A}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+.wrap{max-width:560px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(40px + env(safe-area-inset-bottom,0px))}
+.brand{display:flex;align-items:center;gap:10px;font:700 22px 'Barlow Semi Condensed',system-ui,sans-serif}
+.mark{width:34px;height:34px;background:var(--accent);color:var(--on);display:grid;place-items:center;border-radius:6px;font-size:20px}
+h1{font:700 28px/1.1 'Barlow Semi Condensed',system-ui,sans-serif;margin:22px 0 8px;padding-left:12px;border-left:6px solid var(--accent)}
+h2{font:700 20px 'Barlow Semi Condensed',system-ui,sans-serif;margin:26px 0 0}
+.lead,.tag{color:var(--muted)}.tag{font-size:13px}.lead{margin:0 0 6px}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+input,select,textarea{width:100%;box-sizing:border-box;font:inherit;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+textarea{min-height:80px}
+.cta{margin-top:18px;width:100%;padding:14px;border:0;border-radius:8px;background:var(--accent);color:var(--on);font:700 17px 'Barlow Semi Condensed',system-ui,sans-serif;cursor:pointer}
+.sm{padding:8px 12px;margin-top:10px;border-radius:8px;border:1px solid var(--ink);background:transparent;color:var(--ink);font:600 14px Barlow,system-ui,sans-serif;cursor:pointer}
+.sm:disabled{opacity:.6;border-color:var(--line)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-top:12px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ok{font-size:13px;font-weight:600;color:var(--ok)}
+.err{color:#C0392B;font-size:14px;min-height:20px;margin-top:8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><span class="mark">B</span>Bati Network</div>
+  <main id="m"><p class="lead">Chargement…</p></main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+var sb=supabase.createClient('https://kyeuggkyvqjjvxqxvoqo.supabase.co','eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt5ZXVnZ2t5dnFqanZ4cXh2b3FvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NjgxOTksImV4cCI6MjExMjE0NDE5OX0.KDEE7gKqSpBz7Su-8bWoq9D4ynu1pFRpRz0ux6bm7Sw');
+var TYPES=['Plomberie','Électricité','Maçonnerie','Peinture','Toiture','Rénovation complète'];
+var BUDGETS=['Moins de 5 000 €','5 000 à 20 000 €','Plus de 20 000 €'];
+var ROLES={particulier:'Particulier',pro:'Professionnel',apporteur:'Apporteur d’affaires'};
+var DOCS={kbis:'Kbis ou avis SIRET',decennale:'Assurance décennale',rc_pro:'Responsabilité civile professionnelle'};
+var U=null,P=null;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function opts(o){return Object.keys(o).map(function(k){return '<option value="'+k+'">'+esc(o[k])+'</option>'}).join('')}
+function list(a){return a.map(function(x){return '<option>'+esc(x)+'</option>'}).join('')}
+function v(id){return document.getElementById(id).value.trim()}
+function msg(t){var e=document.getElementById('err');if(e)e.textContent=t}
+function show(h){document.getElementById('m').innerHTML=h}
+function bar(){return '<div class="top"><span class="tag">'+esc(P.nom||'')+' · '+ROLES[P.role]+'</span><button class="sm" onclick="out()">Se déconnecter</button></div>'}
+
+async function load(){
+  var s=await sb.auth.getSession();U=s.data.session?s.data.session.user:null;
+  if(!U){P=null;return show(vAuth())}
+  var r=await sb.from('profiles').select('*').eq('id',U.id).maybeSingle();
+  P=r.data;
+  if(!P)return show(vProfile());
+  show(P.role==='pro'?await vPro():await vClient());
+}
+function vAuth(){return '<h1>Bienvenue</h1><p class="lead">Connectez-vous ou créez votre compte.</p>'+
+ '<label for="e">Adresse e-mail</label><input id="e" type="email" autocomplete="email">'+
+ '<label for="p">Mot de passe (6 caractères minimum)</label><input id="p" type="password" autocomplete="current-password">'+
+ '<div class="err" id="err" role="alert"></div>'+
+ '<button class="cta" onclick="auth(\'in\')">Se connecter</button>'+
+ '<button class="sm" style="width:100%;margin-top:12px" onclick="auth(\'up\')">Créer mon compte</button>'}
+function errUp(t){
+  if(/rate limit|too many|seconds/i.test(t))return 'Trop de tentatives. Patientez une heure puis réessayez, ou connectez-vous si le compte existe déjà.';
+  if(/already|registered/i.test(t))return 'Cet e-mail a déjà un compte. Touchez « Se connecter ».';
+  if(/invalid|valid email/i.test(t))return 'Adresse e-mail invalide.';
+  if(/disabled|not allowed/i.test(t))return 'Les inscriptions sont désactivées dans Supabase.';
+  return 'Création impossible : '+t;
+}
+async function auth(k){
+  var e=v('e'),p=v('p');if(!e||p.length<6)return msg('Indiquez un e-mail et un mot de passe de 6 caractères minimum.');
+  var r=k==='up'?await sb.auth.signUp({email:e,password:p}):await sb.auth.signInWithPassword({email:e,password:p});
+  if(r.error)return msg(k==='up'?errUp(r.error.message):(/confirm/i.test(r.error.message)?'Confirmez d’abord votre adresse via l’e-mail reçu.':'E-mail ou mot de passe incorrect.'));
+  if(k==='up'&&!r.data.session)return msg('Compte créé. Confirmez votre adresse via l’e-mail reçu, puis connectez-vous.');
+  load();
+}
+async function out(){await sb.auth.signOut();load()}
+function vProfile(){return '<h1>Votre profil</h1><p class="lead">Dites-nous qui vous êtes pour adapter l’application.</p>'+
+ '<label for="r">Vous êtes</label><select id="r">'+opts(ROLES)+'</select>'+
+ '<label for="n">Nom (ou nom de l’entreprise)</label><input id="n">'+
+ '<label for="vl">Ville</label><input id="vl">'+
+ '<div class="err" id="err" role="alert"></div><button class="cta" onclick="saveProfile()">Continuer</button>'}
+async function saveProfile(){
+  if(!v('n')||!v('vl'))return msg('Indiquez votre nom et votre ville.');
+  var r=await sb.from('profiles').insert({id:U.id,role:v('r'),nom:v('n'),ville:v('vl')});
+  if(r.error)return msg('Enregistrement impossible. Réessayez.');
+  load();
+}
+async function counts(){var r=await sb.from('lead_responses').select('lead_id'),c={};(r.data||[]).forEach(function(x){c[x.lead_id]=(c[x.lead_id]||0)+1});return c}
+async function vClient(){
+  var ap=P.role==='apporteur';
+  var L=(await sb.from('leads').select('*').eq('owner_id',U.id).order('created_at',{ascending:false})).data||[],c=await counts();
+  var f=ap?'<label for="cn">Nom du contact</label><input id="cn"><label for="vl">Ville</label><input id="vl" value="'+esc(P.ville)+'"><label for="t">Type de travaux</label><select id="t">'+list(TYPES)+'</select>':
+   '<label for="t">Type de travaux</label><select id="t">'+list(TYPES)+'</select><label for="vl">Ville</label><input id="vl" value="'+esc(P.ville)+'"><label for="b">Budget</label><select id="b">'+list(BUDGETS)+'</select><label for="d">Votre projet</label><textarea id="d"></textarea>';
+  var items=L.length?L.map(function(l){var n=c[l.id]||0;return '<div class="card"><div class="row"><strong>'+esc(ap?l.contact_name:l.type)+'</strong><span class="'+(n?'ok':'tag')+'">'+(n?n+' professionnel(s) intéressé(s)':'En attente')+'</span></div><div class="tag">'+esc(l.type)+' à '+esc(l.ville)+'</div></div>'}).join(''):'<p class="tag">Rien pour l’instant.</p>';
+  return bar()+'<h1>'+(ap?'Apportez un contact':'Votre projet de travaux')+'</h1>'+f+'<div class="err" id="err" role="alert"></div><button class="cta" onclick="sendLead()">'+(ap?'Transmettre le contact':'Envoyer ma demande')+'</button><h2>'+(ap?'Mes contacts':'Mes demandes')+'</h2>'+items;
+}
+async function sendLead(){
+  var ap=P.role==='apporteur';
+  if(!v('vl')||(ap&&!v('cn')))return msg('Remplissez les champs obligatoires.');
+  var r=await sb.from('leads').insert({owner_id:U.id,source:P.role,type:v('t'),ville:v('vl'),budget:ap?null:v('b'),description:ap?null:v('d'),contact_name:ap?v('cn'):null});
+  if(r.error)return msg('Envoi impossible. Réessayez.');
+  load();
+}
+async function vPro(){
+  if(!P.verified){
+    var D=(await sb.from('pro_documents').select('*').order('created_at',{ascending:false})).data||[];
+    var items=D.length?D.map(function(d){return '<div class="card"><div class="row"><strong>'+esc(DOCS[d.type])+'</strong><span class="tag">'+(d.expires_on?'Valable jusqu’au '+esc(d.expires_on):'')+'</span></div></div>'}).join(''):'<p class="tag">Aucun document envoyé.</p>';
+    return bar()+'<h1>Vérification de votre dossier</h1><p class="lead">Envoyez vos documents. Vous recevrez les demandes dès que votre dossier sera validé.</p>'+
+     '<label for="dt">Document</label><select id="dt">'+opts(DOCS)+'</select><label for="ex">Date de fin de validité</label><input id="ex" type="date"><label for="f">Fichier (PDF ou photo)</label><input id="f" type="file" accept="image/*,application/pdf">'+
+     '<div class="err" id="err" role="alert"></div><button class="cta" onclick="upDoc()">Envoyer le document</button><h2>Documents envoyés</h2>'+items;
+  }
+  var L=(await sb.from('leads').select('*').order('created_at',{ascending:false})).data||[],T=await sb.from('lead_responses').select('lead_id').eq('pro_id',U.id),m={};
+  (T.data||[]).forEach(function(x){m[x.lead_id]=1});
+  var items2=L.length?L.map(function(l){return '<div class="card"><div class="row"><strong>'+esc(l.type)+' à '+esc(l.ville)+'</strong><span class="tag">'+(l.source==='apporteur'?'Via un apporteur':'Particulier')+'</span></div><div class="tag">'+esc(l.budget||'Budget à préciser')+'</div><div>'+esc(l.description||'')+'</div><button class="sm" onclick="take(\''+l.id+'\')"'+(m[l.id]?' disabled':'')+'>'+(m[l.id]?'Contact envoyé':'Je prends contact')+'</button></div>'}).join(''):'<p class="tag">Aucune demande pour l’instant.</p>';
+  return bar()+'<h1>Demandes de chantier</h1><p class="ok">Dossier validé</p>'+items2;
+}
+async function upDoc(){
+  var f=document.getElementById('f').files[0];if(!f)return msg('Choisissez un fichier.');
+  var path=U.id+'/'+v('dt')+'-'+Date.now()+'-'+f.name.replace(/[^\w.-]/g,'_');
+  var u=await sb.storage.from('documents-pros').upload(path,f);if(u.error)return msg('Envoi du fichier impossible. Réessayez.');
+  var r=await sb.from('pro_documents').insert({pro_id:U.id,type:v('dt'),file_path:path,expires_on:v('ex')||null});
+  if(r.error)return msg('Enregistrement impossible. Réessayez.');
+  load();
+}
+async function take(id){await sb.from('lead_responses').insert({lead_id:id,pro_id:U.id});load()}
+load();
+</script>
+</body>
+</html>
